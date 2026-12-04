@@ -65,9 +65,16 @@
 
     .head-row {
       display: flex;
-      align-items: baseline;
+      align-items: center;
       justify-content: space-between;
       gap: 12px;
+    }
+
+    .head-clock {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
     }
 
     h1 {
@@ -90,6 +97,21 @@
       border-radius: 999px;
       padding: 6px 12px;
     }
+
+    #reset-clock {
+      border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+      background: var(--secondary);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      line-height: 1.1;
+      min-height: 32px;
+      white-space: nowrap;
+    }
+
+    #reset-clock:active { transform: scale(0.98); }
 
     .progress-row {
       display: flex;
@@ -524,7 +546,8 @@
     body.session-ended #hint,
     body.session-ended #exercise-list,
     body.session-ended footer,
-    body.session-ended #avatar-picker { display: none; }
+    body.session-ended #avatar-picker,
+    body.session-ended #reset-clock { display: none; }
 
     #rest-bar {
       position: fixed;
@@ -770,7 +793,10 @@
     <header>
       <div class="head-row">
         <h1 id="session-title">Séance</h1>
-        <time id="stopwatch" datetime="PT0S">00:00</time>
+        <div class="head-clock">
+          <time id="stopwatch" datetime="PT0S">00:00</time>
+          <button type="button" id="reset-clock">Remise à zéro</button>
+        </div>
       </div>
       <div class="progress-row">
         <span id="progress-label">0 / 0 séries</span>
@@ -889,6 +915,7 @@
   var lastJson = null;
   var lastShort = false;
   var audioCtx = null;
+  var audioUnlocked = false;
   var lastClock = -1;
 
   var list = document.getElementById('exercise-list');
@@ -2016,7 +2043,7 @@
     var key = gifKey(name), file = avatarGender + '/' + key + '.gif';
     if (!key || !GIF_ASSETS.has(file)) return '<span class="gif-pending">GIF à venir</span>';
     if (prefersStill()) return '<span class="gif-pending">Animation désactivée</span>';
-    return '<img class="exercise-gif" src="./assets/exercises/' + file + '?v=20261201" alt="" decoding="async">';
+    return '<img class="exercise-gif" src="./assets/exercises/' + file + '?v=20261204" alt="" decoding="async">';
   }
   function renderAll() {
     renderHeader();
@@ -2476,8 +2503,8 @@
     document.getElementById('rest-label').textContent = 'Repos terminé';
     document.getElementById('rest-time').textContent = '0:00';
     document.getElementById('rest-progress-fill').style.width = '0%';
-    hapticSuccess();
-    beep();
+    hapticRestDone();
+    restAlarm();
     announce('Repos terminé');
     clearTimeout(hideTimer);
     hideTimer = setTimeout(function () {
@@ -2854,6 +2881,7 @@
   }
 
   var confirming = false;
+  var resettingClock = false;
 
   function askFinish(done) {
     var message = 'Terminer la séance ?';
@@ -2864,6 +2892,31 @@
       } catch (e) {}
     }
     done(!!window.confirm(message));
+  }
+
+  function askResetClock(done) {
+    var message = 'Remettre le chrono à zéro ?';
+    if (tg && typeof tg.showConfirm === 'function') {
+      try {
+        tg.showConfirm(message, function (ok) { done(!!ok); });
+        return;
+      } catch (e) {}
+    }
+    done(!!window.confirm(message));
+  }
+
+  function onResetClock() {
+    if (sealed || resettingClock) return;
+    resettingClock = true;
+    askResetClock(function (ok) {
+      resettingClock = false;
+      if (!ok || sealed) return;
+      started = Date.now();
+      lastClock = -1;
+      save();
+      tickClock();
+      announce('Chrono remis à zéro');
+    });
   }
 
   function stopSession() {
@@ -2994,12 +3047,42 @@
     } catch (e) {}
   }
 
+  function hapticRestDone() {
+    var h = tg && tg.HapticFeedback;
+    if (h) {
+      try {
+        if (typeof h.notificationOccurred === 'function') h.notificationOccurred('success');
+      } catch (e) {}
+      try {
+        if (typeof h.impactOccurred === 'function') h.impactOccurred('heavy');
+      } catch (e) {}
+      return;
+    }
+    try {
+      if (navigator.vibrate) navigator.vibrate([70, 50, 70, 50, 110]);
+    } catch (e) {}
+  }
+
   function primeAudio() {
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended' && audioCtx.resume) audioCtx.resume();
+      var ctx = audioCtx;
+      if (ctx.state === 'suspended' && ctx.resume) {
+        var pending = ctx.resume();
+        if (pending && typeof pending.catch === 'function') pending.catch(function () {});
+      }
+      // A silent buffer started inside the tap is what lets iOS play later,
+      // after the rest timer reaches zero outside a user gesture.
+      if (!audioUnlocked) {
+        var buffer = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+        var src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(ctx.destination);
+        src.start(0);
+        audioUnlocked = true;
+      }
     } catch (e) {}
   }
 
@@ -3010,6 +3093,67 @@
       if (!audioCtx) audioCtx = new AC();
       var ctx = audioCtx;
       var play = function () { tone(ctx, freq || 740, 0, 0.09); };
+      if (ctx.state === 'suspended' && ctx.resume) {
+        var pending = ctx.resume();
+        if (pending && typeof pending.then === 'function') pending.then(play).catch(function () {});
+        else play();
+      } else {
+        play();
+      }
+    } catch (e) {}
+  }
+
+  function scheduleRestBeep(ctx, dest, start, freq) {
+    var tone = ctx.createOscillator();
+    var edge = ctx.createOscillator();
+    var toneGain = ctx.createGain();
+    var edgeGain = ctx.createGain();
+    tone.type = 'square';
+    edge.type = 'sawtooth';
+    tone.frequency.setValueAtTime(freq, start);
+    edge.frequency.setValueAtTime(freq * 2, start);
+    toneGain.gain.setValueAtTime(0.0001, start);
+    toneGain.gain.exponentialRampToValueAtTime(1, start + 0.012);
+    toneGain.gain.setValueAtTime(1, start + 0.37);
+    toneGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.4);
+    edgeGain.gain.setValueAtTime(0.0001, start);
+    edgeGain.gain.exponentialRampToValueAtTime(1, start + 0.012);
+    edgeGain.gain.setValueAtTime(1, start + 0.37);
+    edgeGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.4);
+    tone.connect(toneGain);
+    edge.connect(edgeGain);
+    toneGain.connect(dest);
+    edgeGain.connect(dest);
+    tone.start(start);
+    edge.start(start);
+    tone.stop(start + 0.42);
+    edge.stop(start + 0.42);
+  }
+
+  function playRestAlarm(ctx) {
+    var comp = ctx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-12, ctx.currentTime);
+    comp.knee.setValueAtTime(8, ctx.currentTime);
+    comp.ratio.setValueAtTime(10, ctx.currentTime);
+    comp.attack.setValueAtTime(0.002, ctx.currentTime);
+    comp.release.setValueAtTime(0.18, ctx.currentTime);
+    var master = ctx.createGain();
+    master.gain.setValueAtTime(1, ctx.currentTime);
+    comp.connect(master);
+    master.connect(ctx.destination);
+    var t0 = ctx.currentTime + 0.01;
+    scheduleRestBeep(ctx, comp, t0, 784);
+    scheduleRestBeep(ctx, comp, t0 + 0.52, 784);
+    scheduleRestBeep(ctx, comp, t0 + 1.04, 988);
+  }
+
+  function restAlarm() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      var ctx = audioCtx;
+      var play = function () { playRestAlarm(ctx); };
       if (ctx.state === 'suspended' && ctx.resume) {
         var pending = ctx.resume();
         if (pending && typeof pending.then === 'function') pending.then(play).catch(function () {});
@@ -3149,6 +3293,9 @@
     return webApp.themeParams && webApp.themeParams.button_color;
   }
 
+  document.addEventListener('pointerdown', primeAudio, true);
+  document.addEventListener('touchstart', primeAudio, true);
+
   document.addEventListener('pointerup', function () {
     if (!armClickSwallow) return;
     armClickSwallow = false;
@@ -3268,6 +3415,7 @@
     else dlg.removeAttribute('open');
   });
   finishBtn.addEventListener('click', onFinish);
+  document.getElementById('reset-clock').addEventListener('click', onResetClock);
   document.getElementById('send-session').addEventListener('click', submitSession);
   document.getElementById('rest-plus').addEventListener('click', function () { adjustRest(15000); });
   document.getElementById('rest-minus').addEventListener('click', function () { adjustRest(-15000); });

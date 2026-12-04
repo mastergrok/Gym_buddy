@@ -6,7 +6,7 @@ Telegram Mini App for logging a gym session. It is a single static page (no buil
 
 GitHub Pages uses the repository name as written (`Gym_buddy`). The lowercase path `https://mastergrok.github.io/gym_buddy/` is not served.
 
-Open the URL above for the default session. Finished sets, edits and the running rest timer are stored in `localStorage`, keyed by the programme, so closing the page does not drop progress. **Terminer** stops the clock, clears that saved state, and opens the end screen. **Envoyer** sends the session.
+Open the URL above for the default session. Finished sets, edits and the running rest timer are stored in `localStorage`, keyed by the programme, so closing the page does not drop progress. The clock beside the title is that saved session time. **Remise à zéro** asks for confirmation, then sets the clock back to 0 and saves the new start for this programme. **Terminer** stops the clock, clears that saved state, and opens the end screen. **Envoyer** sends the session.
 
 ## Programme query param `p`
 

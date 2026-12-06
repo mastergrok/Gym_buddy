@@ -247,6 +247,73 @@
       font-size: 0.92rem;
     }
 
+    .ex-side {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+
+    .photo-btn {
+      position: relative;
+      flex: none;
+      width: 44px;
+      height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+      border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+      background: var(--secondary);
+      overflow: hidden;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .photo-btn:active { transform: scale(0.96); }
+
+    .photo-btn:focus-within {
+      outline: 2px solid var(--btn);
+      outline-offset: 2px;
+    }
+
+    .photo-glyph {
+      position: relative;
+      z-index: 0;
+      font-size: 1.15rem;
+      line-height: 1;
+      pointer-events: none;
+    }
+
+    .photo-btn input {
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      opacity: 0;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    .photo-btn.is-ok {
+      background: color-mix(in srgb, #3ddc97 28%, var(--secondary));
+      border-color: #3ddc97;
+    }
+
+    .photo-btn.is-err {
+      background: color-mix(in srgb, var(--destructive) 24%, var(--secondary));
+      border-color: var(--destructive);
+    }
+
+    .photo-btn.is-err.can-retry input { pointer-events: none; }
+
+    .photo-btn.is-busy { opacity: 0.55; }
+
     .target, .rest-hint { margin: 4px 0 0; }
 
     .target {
@@ -2043,8 +2110,225 @@
     var key = gifKey(name), file = avatarGender + '/' + key + '.gif';
     if (!key || !GIF_ASSETS.has(file)) return '<span class="gif-pending">GIF à venir</span>';
     if (prefersStill()) return '<span class="gif-pending">Animation désactivée</span>';
-    return '<img class="exercise-gif" src="./assets/exercises/' + file + '?v=20261204" alt="" decoding="async">';
+    return '<img class="exercise-gif" src="./assets/exercises/' + file + '?v=20261206" alt="" decoding="async">';
   }
+  // Photos upload on their own. sendData is capped at 4096 bytes, so the JPEG
+  // cannot ride in the end-of-session payload.
+  var PHOTO_URL = 'https://tg-relay.alexandre-garniron.workers.dev/photo/gym';
+  var PHOTO_MAX = 1280;
+  var PHOTO_QUALITY = 0.8;
+  var photoState = [];
+
+  function ensurePhoto(i) {
+    if (!photoState[i]) photoState[i] = { status: 'idle', blob: null, gen: 0 };
+    return photoState[i];
+  }
+
+  function sessionLabel() {
+    return programme.title + ' · ' + new Date(started).toISOString();
+  }
+
+  function initDataString() {
+    try {
+      if (tg && typeof tg.initData === 'string') return tg.initData;
+    } catch (e) {}
+    return '';
+  }
+
+  function photographedNames() {
+    var names = [];
+    for (var i = 0; i < programme.exercises.length; i++) {
+      if (photoState[i] && photoState[i].status === 'ok') names.push(programme.exercises[i].name);
+    }
+    return names;
+  }
+
+  function jpegBlobFromCanvas(canvas) {
+    return new Promise(function (resolve, reject) {
+      if (typeof canvas.toBlob !== 'function') {
+        reject(new Error('jpeg'));
+        return;
+      }
+      canvas.toBlob(function (blob) {
+        if (blob) resolve(blob);
+        else reject(new Error('jpeg'));
+      }, 'image/jpeg', PHOTO_QUALITY);
+    });
+  }
+
+  function canvasFromSource(source, w, h) {
+    var longSide = Math.max(w, h);
+    var scale = longSide > PHOTO_MAX ? PHOTO_MAX / longSide : 1;
+    var cw = Math.max(1, Math.round(w * scale));
+    var ch = Math.max(1, Math.round(h * scale));
+    var canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    var ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, cw, ch);
+    return jpegBlobFromCanvas(canvas);
+  }
+
+  function downscaleViaImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var w = img.naturalWidth || img.width;
+        var h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          reject(new Error('image'));
+          return;
+        }
+        canvasFromSource(img, w, h).then(resolve, reject);
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error('image'));
+      };
+      img.src = url;
+    });
+  }
+
+  function downscaleToJpeg(file) {
+    if (typeof window.createImageBitmap === 'function') {
+      var pending = null;
+      try {
+        pending = createImageBitmap(file, { imageOrientation: 'from-image' });
+      } catch (e) {
+        pending = null;
+      }
+      if (pending && typeof pending.then === 'function') {
+        return pending.then(function (bmp) {
+          if (!bmp || !bmp.width || !bmp.height) {
+            if (bmp && bmp.close) bmp.close();
+            return downscaleViaImage(file);
+          }
+          return canvasFromSource(bmp, bmp.width, bmp.height).then(function (blob) {
+            if (bmp.close) bmp.close();
+            return blob;
+          }, function (err) {
+            if (bmp.close) bmp.close();
+            throw err;
+          });
+        }, function () {
+          return downscaleViaImage(file);
+        });
+      }
+    }
+    return downscaleViaImage(file);
+  }
+
+  function photoLabel(status, name) {
+    if (status === 'ok') return 'Photo envoyée, reprendre : ' + name;
+    if (status === 'err') return 'Échec de l’envoi, réessayer : ' + name;
+    if (status === 'busy') return 'Envoi de la photo : ' + name;
+    return 'Photographier les charges : ' + name;
+  }
+
+  function paintPhoto(i) {
+    var btn = list.querySelector('.photo-btn[data-i="' + i + '"]');
+    if (!btn) return;
+    var st = photoState[i];
+    var status = st && st.status ? st.status : 'idle';
+    btn.classList.toggle('is-ok', status === 'ok');
+    btn.classList.toggle('is-err', status === 'err');
+    btn.classList.toggle('is-busy', status === 'busy');
+    btn.classList.toggle('can-retry', status === 'err' && !!(st && st.blob));
+    btn.dataset.status = status;
+    var glyph = btn.querySelector('.photo-glyph');
+    if (glyph) glyph.textContent = status === 'ok' ? '✅' : (status === 'err' ? '⚠️' : '📸');
+    var ex = programme.exercises[i];
+    var label = photoLabel(status, ex ? ex.name : '');
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-busy', status === 'busy' ? 'true' : 'false');
+    var input = btn.querySelector('input');
+    if (input) input.setAttribute('aria-label', label);
+  }
+
+  function uploadPhoto(i, gen) {
+    var st = photoState[i];
+    var ex = programme.exercises[i];
+    if (!st || !st.blob || !ex || st.gen !== gen) return Promise.resolve();
+    st.status = 'busy';
+    paintPhoto(i);
+    var body = new FormData();
+    body.append('photo', st.blob, 'photo.jpg');
+    body.append('exercise', ex.name);
+    body.append('session', sessionLabel());
+    body.append('init_data', initDataString());
+    return fetch(PHOTO_URL, { method: 'POST', body: body }).then(function (res) {
+      return res.json().then(function (data) {
+        return { okHttp: res.ok, data: data };
+      }, function () {
+        return { okHttp: res.ok, data: null };
+      });
+    }).then(function (out) {
+      if (!photoState[i] || photoState[i].gen !== gen) return;
+      photoState[i].status = (out.okHttp && out.data && out.data.ok === true) ? 'ok' : 'err';
+      paintPhoto(i);
+    }).catch(function () {
+      if (!photoState[i] || photoState[i].gen !== gen) return;
+      photoState[i].status = 'err';
+      paintPhoto(i);
+    });
+  }
+
+  function onPhotoChosen(i, file) {
+    if (!file) return;
+    var st = ensurePhoto(i);
+    var previousStatus = st.status;
+    st.gen += 1;
+    var gen = st.gen;
+    st.status = 'busy';
+    paintPhoto(i);
+    downscaleToJpeg(file).then(function (blob) {
+      if (!photoState[i] || photoState[i].gen !== gen) return;
+      photoState[i].blob = blob;
+      return uploadPhoto(i, gen);
+    }).catch(function () {
+      if (!photoState[i] || photoState[i].gen !== gen) return;
+      photoState[i].status = (photoState[i].blob && previousStatus === 'ok') ? 'ok' : 'err';
+      paintPhoto(i);
+    });
+  }
+
+  function retryPhoto(i) {
+    var st = photoState[i];
+    if (!st || st.status !== 'err' || !st.blob) return;
+    st.gen += 1;
+    return uploadPhoto(i, st.gen);
+  }
+
+  function renderPhotoButton(ex, i) {
+    var st = photoState[i];
+    var status = st && st.status ? st.status : 'idle';
+    var btn = document.createElement('label');
+    btn.className = 'photo-btn';
+    if (status === 'ok') btn.classList.add('is-ok');
+    if (status === 'err') btn.classList.add('is-err');
+    if (status === 'busy') btn.classList.add('is-busy');
+    if (status === 'err' && st && st.blob) btn.classList.add('can-retry');
+    btn.dataset.i = String(i);
+    btn.dataset.status = status;
+    btn.setAttribute('aria-label', photoLabel(status, ex.name));
+    btn.setAttribute('aria-busy', status === 'busy' ? 'true' : 'false');
+    var glyph = document.createElement('span');
+    glyph.className = 'photo-glyph';
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.textContent = status === 'ok' ? '✅' : (status === 'err' ? '⚠️' : '📸');
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.setAttribute('capture', 'environment');
+    input.setAttribute('aria-label', photoLabel(status, ex.name));
+    btn.append(glyph, input);
+    return btn;
+  }
+
   function renderAll() {
     renderHeader();
     renderExercises();
@@ -2099,7 +2383,10 @@
       var count = document.createElement('span');
       count.className = 'ex-count';
       count.textContent = doneCount + ' / ' + ex.sets;
-      head.append(nameWrap, count);
+      var side = document.createElement('div');
+      side.className = 'ex-side';
+      side.append(renderPhotoButton(ex, i), count);
+      head.append(nameWrap, side);
 
       var target = document.createElement('p');
       target.className = 'target';
@@ -2747,6 +3034,7 @@
       started: new Date(started).toISOString(),
       duration_s: Math.max(0, Math.round((end - started) / 1000)),
       comment: sessionComment(),
+      photos: photographedNames(),
       exercises: programme.exercises.map(function (ex, i) {
         return {
           name: ex.name,
@@ -2778,6 +3066,7 @@
       s: raw.started,
       d: raw.duration_s,
       comment: raw.comment || '',
+      photos: Array.isArray(raw.photos) ? raw.photos.slice() : [],
       e: raw.exercises.map(function (ex) {
         var item = { n: ex.name };
         if (withTarget) item.g = ex.target;
@@ -2837,6 +3126,10 @@
     }
     while (utf8len(json) > 4096 && obj.e.length) {
       obj.e.pop();
+      json = JSON.stringify(obj);
+    }
+    while (obj.photos && utf8len(json) > 4096 && obj.photos.length) {
+      obj.photos.pop();
       json = JSON.stringify(obj);
     }
     return json;
@@ -3315,6 +3608,16 @@
   }, true);
 
   list.addEventListener('click', function (e) {
+    var photoBtn = e.target.closest('.photo-btn');
+    if (photoBtn) {
+      var photoIndex = Number(photoBtn.dataset.i);
+      var photoSt = photoState[photoIndex];
+      if (photoSt && photoSt.status === 'err' && photoSt.blob) {
+        e.preventDefault();
+        retryPhoto(photoIndex);
+      }
+      return;
+    }
     if (e.target.closest('.plan-step')) return;
     var launchBtn = e.target.closest('.hold-launch');
     if (launchBtn) {
@@ -3350,6 +3653,15 @@
   });
 
   list.addEventListener('change', function (e) {
+    var photoInput = e.target.closest('.photo-btn input');
+    if (photoInput) {
+      var chosen = photoInput.files && photoInput.files[0];
+      var photoHolder = photoInput.closest('.photo-btn');
+      var photoIndex = Number(photoHolder.dataset.i);
+      photoInput.value = '';
+      if (chosen) onPhotoChosen(photoIndex, chosen);
+      return;
+    }
     var input = e.target.closest('.plan-value');
     if (!input) return;
     commitPlanInput(Number(input.dataset.i), input.dataset.plan, input.value);

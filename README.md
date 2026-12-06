@@ -88,6 +88,7 @@ The bot then receives `message.web_app_data.data`: a JSON string of at most 4096
   "started": "2026-11-12T11:00:00.000Z",
   "duration_s": 1234,
   "comment": "Facile, sauf les dips. Série 3 sautée, épaule fatiguée.",
+  "photos": ["Tirage horizontal poulie basse"],
   "exercises": [{
     "name": "Développé couché barre",
     "target": "4 × 10 · 60 kg",
@@ -98,4 +99,23 @@ The bot then receives `message.web_app_data.data`: a JSON string of at most 4096
 
 `comment` is the optional note from the end screen (ease, shape, fatigue, skipped sets and why). It is always present and may be `""`.
 
-Holds use `seconds` instead of `reps`. `weight` is omitted when the set has none. If that object would exceed 4096 bytes, keys are shortened (`t`, `n`, `s`, `d`, `e`, and per set `ok`, `r` or `sec`, `w`), then targets (`g`) are dropped, then sets are removed from the end until it fits. `comment` keeps its name. A comment that would push the payload past 4096 bytes is cut from the end until it fits; sets are dropped only after that comment is empty.
+`photos` is the display names of exercises whose load photo uploaded successfully, in programme order. It is always present and may be `[]`. Image bytes are not included.
+
+Holds use `seconds` instead of `reps`. `weight` is omitted when the set has none. If that object would exceed 4096 bytes, keys are shortened (`t`, `n`, `s`, `d`, `e`, and per set `ok`, `r` or `sec`, `w`), then targets (`g`) are dropped, then sets are removed from the end until it fits. `comment` and `photos` keep their names. A comment that would push the payload past 4096 bytes is cut from the end until it fits; sets are dropped only after that comment is empty. Photo names are dropped only after that still does not fit.
+
+## Load photos
+
+Each exercise card has a camera button (📸). Tapping it opens the phone camera through `<input type="file" accept="image/*" capture="environment">`, including inside Telegram’s iOS webview. The photo is scaled so the long side is at most 1280 pixels, encoded as JPEG at quality 0.8, and uploaded immediately (not via `sendData`, which is limited to 4096 bytes):
+
+`POST https://tg-relay.alexandre-garniron.workers.dev/photo/gym`
+
+`Content-Type: multipart/form-data` (boundary set by the browser). Fields:
+
+| Field | Value |
+| --- | --- |
+| `photo` | JPEG blob, filename `photo.jpg`, part type `image/jpeg` |
+| `exercise` | Exercise display name, as shown on the card |
+| `session` | `<title> · <started>` — the session title and the same ISO-8601 `started` timestamp as the payload above |
+| `init_data` | `Telegram.WebApp.initData`, the raw string (empty outside Telegram) |
+
+A response of HTTP 2xx and JSON `{ "ok": true }` turns that button into a green ✅. The button stays tappable: another photo replaces the previous one for that exercise. Any other outcome turns it red (⚠️) and keeps the JPEG in memory; tapping again resends that same file and does not open the camera. The rest of the session keeps working either way. The worker must send `Access-Control-Allow-Origin` for `https://mastergrok.github.io`, or the Mini App cannot read `{ "ok": true }` and will show ⚠️ even if the photo arrived.

@@ -268,9 +268,14 @@
         a=P(PUSH,{h:v(23,42),s:v(35,43),p:v(59,42),kl:v(67,48),al:v(67,58),kr:v(71,48),ar:v(70,58)});
         b=P(a,kind==='straddleplanche'?{p:v(58,37),kl:v(72,33),al:v(83,34),kr:v(72,43),ar:v(84,44)}:{p:v(56,37),kl:v(63,43),al:v(68,44),kr:v(67,42),ar:v(71,44)});
         return D(a,b,'parallettes floor',{duration:2.7});
-      case 'frontlever':case 'backlever':
+      case 'frontlever':
         a=P(HANG,{h:v(30,46),s:v(43,43),p:v(63,43),kl:v(77,43),kr:v(78,45),al:v(76,55),ar:v(80,54),wl:v(38,10),wr:v(52,10)});
         b=P(a,{h:v(29,42),s:v(44,40),p:v(62,39),kl:v(70,34),kr:v(72,36),al:v(68,45),ar:v(71,47)});
+        return D(a,b,'pullbar',{duration:2.8});
+      case 'backlever':
+        // Supine, distinct from the front lever: start tucked under the bar, finish horizontal with the chest toward the ceiling.
+        a=P(HANG,{h:v(32,36),s:v(44,32),p:v(56,46),el:v(36,24),wl:v(34,12),er:v(52,24),wr:v(54,12),kl:v(66,54),al:v(70,64),kr:v(72,54),ar:v(78,64)});
+        b=P(a,{h:v(22,30),s:v(40,32),p:v(62,30),kl:v(76,28),al:v(88,26),kr:v(80,30),ar:v(90,28)});
         return D(a,b,'pullbar',{duration:2.8});
       case 'support':
         a=DIP;b=P(a,{h:v(50,11),s:v(50,23),p:v(50,40),kl:v(44,53),kr:v(56,53)});
@@ -408,11 +413,16 @@
     if(/atri?|handstand/.test(f))return 'handstand-free';
     return 'generic';
   }
-  function render(name,gender,still){
+  function render(name,gender,still,poseIndex){
     var mode=classify(name),cfg=animate(mode),poses=cfg.frames,c=palette[gender]||palette.male,dur=cfg.opts.duration||2.1;
+    if(poseIndex!=null){
+      var one=poses[Math.max(0,Math.min(poses.length-1,poseIndex|0))]||poses[0];
+      poses=[one,one,one];
+      still=true;
+    }
     var style='<style>.body-line{fill:none;stroke-linecap:round;stroke-linejoin:round}.athlete .skin{stroke:'+c.skin+';fill:none;stroke-linecap:round}.athlete .arm{stroke:'+c.skin+';fill:none;stroke-linecap:round}.athlete .leg{stroke:'+c.skin+';fill:none;stroke-linecap:round}.athlete .top{stroke:'+c.highlight+';stroke-width:.65}.athlete .shorts{stroke:'+c.bottom+';stroke-linejoin:round}.athlete .definition{fill:none;stroke:'+c.highlight+';opacity:.7;stroke-linecap:round}.far{opacity:.62}.cableline{fill:none;stroke:#89aec3;stroke-linecap:round}.load{stroke-linecap:round;stroke-linejoin:round}</style>';
     var equipment=eq(cfg.gear,poses,!!still,dur);
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 76" class="fig avatar-fig" data-kind="'+mode+'" data-avatar="'+(gender==='female'?'female':'male')+'" role="img" aria-label="Animation '+name.replace(/[&"<>]/g,'')+'">'+style+equipment+drawAvatar(poses,gender,!!still,dur)+'</svg>';
   }
-  root.GymBuddyAvatar={render:render,classify:classify,supported:Object.keys(mapping).length};
+  root.GymBuddyAvatar={render:render,still:function(name,gender,index){return render(name,gender,true,index);},classify:classify,supported:Object.keys(mapping).length};
 })(window);

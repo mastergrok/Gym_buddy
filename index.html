@@ -175,6 +175,14 @@
       flex: 1;
     }
 
+    .gif-slot {
+      position: relative;
+      flex: none;
+      width: 90px;
+      height: 68px;
+      overflow: visible;
+    }
+
     .ex-anim {
       flex: none;
       width: 90px;
@@ -185,6 +193,64 @@
       color: inherit;
       padding: 0;
       overflow: hidden;
+    }
+
+    .gif-redo {
+      position: absolute;
+      z-index: 2;
+      left: 50%;
+      bottom: 0;
+      width: 44px;
+      height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border-radius: 999px;
+      border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+      background: var(--section);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+      touch-action: manipulation;
+      transform: translateX(-50%);
+    }
+
+    .gif-redo:active { transform: translateX(-50%) scale(0.96); }
+
+    .gif-redo-glyph {
+      font-size: 1.05rem;
+      line-height: 1;
+      pointer-events: none;
+    }
+
+    .gif-redo.is-busy .gif-redo-glyph {
+      width: 18px;
+      height: 18px;
+      font-size: 0;
+      border: 2px solid color-mix(in srgb, var(--text) 35%, transparent);
+      border-top-color: var(--btn);
+      border-radius: 50%;
+      animation: gif-redo-spin .7s linear infinite;
+    }
+
+    .gif-redo.is-ok {
+      background: color-mix(in srgb, #3ddc97 28%, var(--section));
+      border-color: #3ddc97;
+    }
+
+    .gif-redo.is-err {
+      background: color-mix(in srgb, var(--destructive) 24%, var(--section));
+      border-color: var(--destructive);
+    }
+
+    @keyframes gif-redo-spin { to { transform: rotate(360deg); } }
+
+    .gif-redo-queue {
+      margin: 8px 0 0;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: color-mix(in srgb, var(--btn) 16%, var(--secondary));
+      color: var(--text);
+      font-size: 0.82rem;
     }
     .avatar-picker {
       display: flex;
@@ -595,6 +661,12 @@
       font-size: 0.85rem;
     }
 
+    #end-gif-redo {
+      margin: 10px 0 0;
+      color: var(--text);
+      font-size: 0.88rem;
+    }
+
     #send-session {
       width: 100%;
       margin-top: 14px;
@@ -611,6 +683,7 @@
     #send-session:active { transform: scale(0.99); }
 
     body.session-ended #hint,
+    body.session-ended #gif-redo-queue,
     body.session-ended #exercise-list,
     body.session-ended footer,
     body.session-ended #avatar-picker,
@@ -781,16 +854,52 @@
     #avatar-preview-graphic .exercise-gif { width:100%; height:min(55vh, 340px); }
     .gif-pending { display:flex; align-items:center; justify-content:center; width:100%; height:100%; padding:4px; color:var(--hint); font-size:.67rem; text-align:center; line-height:1.25; }
     #avatar-preview-graphic .gif-pending { min-height:180px; font-size:.9rem; }
+    #avatar-preview-redo,
     #avatar-preview-close {
       display: block;
       width: 100%;
       border: 0;
       border-radius: 10px;
-      padding: 11px;
+      padding: 12px;
       margin-top: 10px;
+      min-height: 44px;
+      font-weight: 650;
+    }
+
+    #avatar-preview-redo {
+      background: var(--secondary);
+      color: var(--text);
+      border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+    }
+
+    #avatar-preview-redo.is-ok {
+      background: color-mix(in srgb, #3ddc97 28%, var(--secondary));
+      border-color: #3ddc97;
+    }
+
+    #avatar-preview-redo.is-err {
+      background: color-mix(in srgb, var(--destructive) 24%, var(--secondary));
+      border-color: var(--destructive);
+    }
+
+    #avatar-preview-redo.is-busy { opacity: 0.85; }
+
+    #avatar-preview-redo.is-busy::before {
+      content: '';
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      margin-right: 8px;
+      vertical-align: -2px;
+      border: 2px solid color-mix(in srgb, var(--text) 35%, transparent);
+      border-top-color: var(--btn);
+      border-radius: 50%;
+      animation: gif-redo-spin .7s linear infinite;
+    }
+
+    #avatar-preview-close {
       background: var(--btn);
       color: var(--btn-text);
-      font-weight: 650;
     }
     #summary[open] {
       display: flex;
@@ -852,6 +961,14 @@
     @media (prefers-reduced-motion: reduce) {
       * { transition: none !important; scroll-behavior: auto !important; }
       .ex-anim, .ex-anim * { animation: none !important; }
+      .gif-redo.is-busy .gif-redo-glyph {
+        animation: none;
+        border: 0;
+        width: auto;
+        height: auto;
+        font-size: 1.05rem;
+      }
+      .gif-redo.is-busy .gif-redo-glyph::before { content: '…'; }
     }
   </style>
 </head>
@@ -878,6 +995,7 @@
       </div>
     </header>
     <p class="hint" id="hint">Touchez une série pour la valider. ⏱ lance le chrono d’un maintien. Maintenez ou touchez ✎ pour corriger.</p>
+    <p id="gif-redo-queue" class="gif-redo-queue" hidden></p>
     <main id="exercise-list"></main>
     <footer>
       <button id="finish-btn" type="button">🏁 Terminer</button>
@@ -890,6 +1008,7 @@
         <textarea id="session-comment" rows="5" maxlength="2000" autocomplete="off" aria-describedby="end-help" placeholder="Ton ressenti…"></textarea>
       </label>
       <p id="end-help">Facilité, forme, fatigue, séries sautées et pourquoi.</p>
+      <p id="end-gif-redo" hidden></p>
       <button id="send-session" type="button">Envoyer</button>
     </section>
   </div>
@@ -934,6 +1053,7 @@
   <dialog id="avatar-preview" aria-labelledby="avatar-preview-title">
     <h2 id="avatar-preview-title">Animation</h2>
     <div id="avatar-preview-graphic"></div>
+    <button type="button" id="avatar-preview-redo">🔄 Refaire le GIF</button>
     <button type="button" id="avatar-preview-close">Fermer</button>
   </dialog>
   <p id="live" class="sr-only" aria-live="polite"></p>
@@ -984,6 +1104,12 @@
   var audioCtx = null;
   var audioUnlocked = false;
   var lastClock = -1;
+  var GIF_ASSET_VERSION = '20261207';
+  var gifRedoKey = 'gymbuddy:gif-redo:' + hash32(CANON);
+  var gifRedoNames = loadGifRedoQueue();
+  var gifRedoFrozen = null;
+  var gifRedoState = [];
+  var previewIndex = -1;
 
   var list = document.getElementById('exercise-list');
   var finishBtn = document.getElementById('finish-btn');
@@ -1004,7 +1130,10 @@
     avatarGender = button.dataset.avatar;
     try { localStorage.setItem('gymbuddy:avatar', avatarGender); } catch (e) {}
     syncAvatarButtons();
+    resetGifRedoViews();
     renderExercises();
+    hydrateRedoneGifs();
+    paintPreviewRedo();
   });
 
   function loadProgramme() {
@@ -1984,7 +2113,7 @@
     'rowing machine convergente': 'cable-row',
     'pull over poulie': 'pullover-cable',
     'curl incline': 'curl-incline',
-    'developpe incline barre': 'incline-db',
+    'developpe incline barre': 'incline-bar',
     'push press': 'ohp-bar',
     'chest press machine': 'chest-press',
     'dips lestes': 'dips',
@@ -2106,11 +2235,262 @@
     if (/adduct/.test(n)) return 'adductor-machine';
     return '';
   }
-  function renderExerciseGif(name) {
-    var key = gifKey(name), file = avatarGender + '/' + key + '.gif';
-    if (!key || !GIF_ASSETS.has(file)) return '<span class="gif-pending">GIF à venir</span>';
+  function resolveGifAsset(name) {
+    // Matching runs from the exercise name on every call. Nothing is reused from a previous tap.
+    var key = gifKey(name);
+    if (!key) return null;
+    var file = avatarGender + '/' + key + '.gif';
+    if (!GIF_ASSETS.has(file)) return null;
+    return { key: key, file: file };
+  }
+
+  function gifDisplaySrc(i, resolved) {
+    var st = gifRedoState[i];
+    if (st && st.objectUrl && st.file === resolved.file && st.version === GIF_ASSET_VERSION) return st.objectUrl;
+    return './assets/exercises/' + resolved.file + '?v=' + GIF_ASSET_VERSION;
+  }
+
+  function renderExerciseGif(name, i) {
+    var resolved = resolveGifAsset(name);
+    if (!resolved) return '<span class="gif-pending">GIF à venir</span>';
     if (prefersStill()) return '<span class="gif-pending">Animation désactivée</span>';
-    return '<img class="exercise-gif" src="./assets/exercises/' + file + '?v=20261206" alt="" decoding="async">';
+    return '<img class="exercise-gif" src="' + gifDisplaySrc(i, resolved) + '" alt="" decoding="async">';
+  }
+
+  function loadGifRedoQueue() {
+    var names = [];
+    try {
+      var raw = JSON.parse(storageGet(gifRedoKey) || '[]');
+      if (Array.isArray(raw)) {
+        raw.forEach(function (name) {
+          if (typeof name === 'string' && name && names.indexOf(name) < 0) names.push(name);
+        });
+      }
+    } catch (e) {}
+    return names;
+  }
+
+  function ensureGifRedo(i) {
+    if (!gifRedoState[i]) gifRedoState[i] = { status: 'idle', token: 0, objectUrl: '', file: '', version: '' };
+    return gifRedoState[i];
+  }
+
+  function gifRedoLabel(status, name) {
+    if (status === 'busy') return 'Refonte du GIF : ' + name;
+    if (status === 'ok') return 'GIF refait : ' + name;
+    if (status === 'err') return 'Le GIF a échoué, réessayer : ' + name;
+    return 'Refaire le GIF : ' + name;
+  }
+
+  function gifRedoGlyph(status) {
+    if (status === 'ok') return '✅';
+    if (status === 'err') return '⚠️';
+    if (status === 'busy') return '';
+    return '🔄';
+  }
+
+  function renderGifRedoButton(ex, i) {
+    var st = ensureGifRedo(i);
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gif-redo' + (st.status === 'idle' ? '' : ' is-' + st.status);
+    btn.dataset.i = String(i);
+    btn.setAttribute('aria-label', gifRedoLabel(st.status, ex.name));
+    if (st.status === 'busy') btn.setAttribute('aria-busy', 'true');
+    var glyph = document.createElement('span');
+    glyph.className = 'gif-redo-glyph';
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.textContent = gifRedoGlyph(st.status);
+    btn.append(glyph);
+    return btn;
+  }
+
+  function paintGifRedo(i) {
+    var ex = programme.exercises[i];
+    var btn = list.querySelector('.gif-redo[data-i="' + i + '"]');
+    if (!btn || !ex) return;
+    var st = ensureGifRedo(i);
+    btn.className = 'gif-redo' + (st.status === 'idle' ? '' : ' is-' + st.status);
+    btn.setAttribute('aria-label', gifRedoLabel(st.status, ex.name));
+    if (st.status === 'busy') btn.setAttribute('aria-busy', 'true');
+    else btn.removeAttribute('aria-busy');
+    var glyph = btn.querySelector('.gif-redo-glyph');
+    if (glyph) glyph.textContent = gifRedoGlyph(st.status);
+  }
+
+  function paintPreviewRedo() {
+    var btn = document.getElementById('avatar-preview-redo');
+    if (!btn) return;
+    var ex = programme.exercises[previewIndex];
+    var st = ex ? ensureGifRedo(previewIndex) : null;
+    var status = st ? st.status : 'idle';
+    btn.className = status === 'idle' ? '' : 'is-' + status;
+    btn.disabled = status === 'busy';
+    if (status === 'busy') btn.textContent = 'Refonte du GIF…';
+    else if (status === 'ok') btn.textContent = '✅ GIF refait';
+    else if (status === 'err') btn.textContent = '⚠️ Réessayer le GIF';
+    else btn.textContent = '🔄 Refaire le GIF';
+    btn.setAttribute('aria-label', ex ? gifRedoLabel(status, ex.name) : 'Refaire le GIF');
+  }
+
+  function redoNamesForPayload() {
+    return (gifRedoFrozen || gifRedoNames).slice();
+  }
+
+  function renderGifRedoQueue() {
+    var line = document.getElementById('gif-redo-queue');
+    var end = document.getElementById('end-gif-redo');
+    var shown = redoNamesForPayload();
+    var text = shown.length ? ('GIFs à refaire : ' + shown.join(', ') + '.') : '';
+    if (line) {
+      line.hidden = !text;
+      line.textContent = text;
+    }
+    if (end) {
+      end.hidden = !text;
+      end.textContent = text ? ('Ces exercices seront signalés pour refaire le GIF : ' + shown.join(', ') + '.') : '';
+    }
+  }
+
+  function rememberGifRedo(name) {
+    if (gifRedoNames.indexOf(name) < 0) gifRedoNames.push(name);
+    if (gifRedoFrozen && gifRedoFrozen.indexOf(name) < 0) gifRedoFrozen.push(name);
+    storageSet(gifRedoKey, JSON.stringify(gifRedoNames));
+    renderGifRedoQueue();
+  }
+
+  function clearGifRedoQueue() {
+    gifRedoNames = [];
+    storageDel(gifRedoKey);
+    renderGifRedoQueue();
+  }
+
+  function resetGifRedoViews() {
+    gifRedoState.forEach(function (st) {
+      if (!st) return;
+      st.token = (st.token || 0) + 1;
+      if (st.objectUrl) URL.revokeObjectURL(st.objectUrl);
+      st.objectUrl = '';
+      st.file = '';
+      st.version = '';
+      st.status = 'idle';
+    });
+  }
+
+  function refreshGifView(i) {
+    var ex = programme.exercises[i];
+    if (!ex) return;
+    var anim = list.querySelector('.ex-anim[data-i="' + i + '"]');
+    if (anim) {
+      try { anim.innerHTML = renderExerciseGif(ex.name, i); }
+      catch (e) { anim.textContent = 'GIF à venir'; }
+    }
+    var dlg = document.getElementById('avatar-preview');
+    if (previewIndex === i && dlg && (dlg.open || dlg.hasAttribute('open'))) {
+      document.getElementById('avatar-preview-graphic').innerHTML = renderExerciseGif(ex.name, i);
+    }
+    paintGifRedo(i);
+    paintPreviewRedo();
+  }
+
+  function openGifDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('idb')); return; }
+      var req = indexedDB.open('gymbuddy-gifs', 1);
+      req.onupgradeneeded = function () {
+        if (!req.result.objectStoreNames.contains('redone')) req.result.createObjectStore('redone');
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  function gifStoreKey(file) {
+    return GIF_ASSET_VERSION + ':' + file;
+  }
+
+  function persistRedoneGif(file, buf) {
+    return openGifDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('redone', 'readwrite');
+        tx.objectStore('redone').put({ buf: buf, v: GIF_ASSET_VERSION }, gifStoreKey(file));
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    }).catch(function () {});
+  }
+
+  function applyStoredGif(i, file, buf) {
+    var st = ensureGifRedo(i);
+    if (st.status === 'busy') return;
+    if (st.objectUrl) URL.revokeObjectURL(st.objectUrl);
+    st.objectUrl = URL.createObjectURL(new Blob([buf], { type: 'image/gif' }));
+    st.file = file;
+    st.version = GIF_ASSET_VERSION;
+    if (st.status === 'idle') st.status = 'ok';
+    refreshGifView(i);
+  }
+
+  function hydrateRedoneGifs() {
+    openGifDb().then(function (db) {
+      programme.exercises.forEach(function (ex, i) {
+        var resolved = resolveGifAsset(ex.name);
+        if (!resolved) return;
+        var req = db.transaction('redone', 'readonly').objectStore('redone').get(gifStoreKey(resolved.file));
+        req.onsuccess = function () {
+          var rec = req.result;
+          if (!rec || !rec.buf || rec.v !== GIF_ASSET_VERSION) return;
+          applyStoredGif(i, resolved.file, rec.buf);
+        };
+      });
+    }).catch(function () {});
+  }
+
+  function failGifRedo(i, token, name) {
+    var st = gifRedoState[i];
+    if (!st || st.token !== token) return;
+    st.status = 'err';
+    paintGifRedo(i);
+    paintPreviewRedo();
+    announce('Le GIF n’a pas pu être refait : ' + name);
+  }
+
+  function redoExerciseGif(i) {
+    var ex = programme.exercises[i];
+    if (!ex) return;
+    var st = ensureGifRedo(i);
+    if (st.status === 'busy') return;
+    var token = (st.token || 0) + 1;
+    st.token = token;
+    st.status = 'busy';
+    paintGifRedo(i);
+    paintPreviewRedo();
+    rememberGifRedo(ex.name);
+    var resolved = resolveGifAsset(ex.name);
+    if (!resolved) {
+      failGifRedo(i, token, ex.name);
+      return;
+    }
+    var url = './assets/exercises/' + resolved.file + '?v=' + GIF_ASSET_VERSION + '&redo=' + Date.now();
+    fetch(url, { cache: 'reload' }).then(function (res) {
+      if (!res.ok) throw new Error('http');
+      return res.arrayBuffer();
+    }).then(function (buf) {
+      var bytes = new Uint8Array(buf);
+      if (bytes.length < 6 || String.fromCharCode(bytes[0], bytes[1], bytes[2]) !== 'GIF') throw new Error('gif');
+      return persistRedoneGif(resolved.file, buf).then(function () { return buf; });
+    }).then(function (buf) {
+      if (!gifRedoState[i] || gifRedoState[i].token !== token) return;
+      if (st.objectUrl) URL.revokeObjectURL(st.objectUrl);
+      st.objectUrl = URL.createObjectURL(new Blob([buf], { type: 'image/gif' }));
+      st.file = resolved.file;
+      st.version = GIF_ASSET_VERSION;
+      st.status = 'ok';
+      refreshGifView(i);
+      announce('GIF rechargé : ' + ex.name);
+    }).catch(function () {
+      failGifRedo(i, token, ex.name);
+    });
   }
   // Photos upload on their own. sendData is capped at 4096 bytes, so the JPEG
   // cannot ride in the end-of-session payload.
@@ -2370,16 +2750,19 @@
       anim.className = 'ex-anim';
       anim.setAttribute('aria-label', 'Agrandir l’animation : ' + ex.name);
       anim.dataset.exercise = ex.name;
-      var kind = 'generic';
-      try { kind = animKind(ex.name); } catch (e) {}
+      anim.dataset.i = String(i);
       try {
-        anim.innerHTML = renderExerciseGif(ex.name);
+        anim.innerHTML = renderExerciseGif(ex.name, i);
       } catch (e2) {
         anim.textContent = 'GIF à venir';
       }
+      var slot = document.createElement('div');
+      slot.className = 'gif-slot';
+      slot.dataset.i = String(i);
+      slot.append(anim, renderGifRedoButton(ex, i));
       var h2 = document.createElement('h2');
       h2.textContent = ex.name;
-      nameWrap.append(anim, h2);
+      nameWrap.append(slot, h2);
       var count = document.createElement('span');
       count.className = 'ex-count';
       count.textContent = doneCount + ' / ' + ex.sets;
@@ -3035,6 +3418,7 @@
       duration_s: Math.max(0, Math.round((end - started) / 1000)),
       comment: sessionComment(),
       photos: photographedNames(),
+      gif_redo: redoNamesForPayload(),
       exercises: programme.exercises.map(function (ex, i) {
         return {
           name: ex.name,
@@ -3067,6 +3451,7 @@
       d: raw.duration_s,
       comment: raw.comment || '',
       photos: Array.isArray(raw.photos) ? raw.photos.slice() : [],
+      gif_redo: Array.isArray(raw.gif_redo) ? raw.gif_redo.slice() : [],
       e: raw.exercises.map(function (ex) {
         var item = { n: ex.name };
         if (withTarget) item.g = ex.target;
@@ -3126,6 +3511,10 @@
     }
     while (utf8len(json) > 4096 && obj.e.length) {
       obj.e.pop();
+      json = JSON.stringify(obj);
+    }
+    while (obj.gif_redo && utf8len(json) > 4096 && obj.gif_redo.length) {
+      obj.gif_redo.pop();
       json = JSON.stringify(obj);
     }
     while (obj.photos && utf8len(json) > 4096 && obj.photos.length) {
@@ -3220,6 +3609,7 @@
     tickClock();
     sealed = true;
     endedAt = Date.now();
+    if (!gifRedoFrozen) gifRedoFrozen = gifRedoNames.slice();
     restRunning = false;
     restUntil = 0;
     clearTimeout(hideTimer);
@@ -3252,6 +3642,7 @@
       return false;
     }
     summarySent = true;
+    clearGifRedoQueue();
     closeApp();
     return true;
   }
@@ -3261,6 +3652,7 @@
     var sec = Math.max(0, Math.floor((endedAt - started) / 1000));
     document.getElementById('end-lead').textContent =
       c.done + ' / ' + c.total + ' ' + seriesWord(c.total) + ' · ' + fmtClock(sec);
+    renderGifRedoQueue();
     document.body.classList.add('session-ended');
     document.getElementById('end-screen').hidden = false;
     setMainButton('Envoyer');
@@ -3302,6 +3694,7 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(lastJson);
         btn.textContent = 'Copié';
+        clearGifRedoQueue();
         return;
       }
     } catch (e) {}
@@ -3316,6 +3709,7 @@
       var ok = document.execCommand('copy');
       ta.remove();
       btn.textContent = ok ? 'Copié' : 'Copie impossible';
+      if (ok) clearGifRedoQueue();
     } catch (e) {
       btn.textContent = 'Copie impossible';
     }
@@ -3608,6 +4002,12 @@
   }, true);
 
   list.addEventListener('click', function (e) {
+    var gifRedoBtn = e.target.closest('.gif-redo');
+    if (gifRedoBtn) {
+      e.preventDefault();
+      redoExerciseGif(Number(gifRedoBtn.dataset.i));
+      return;
+    }
     var photoBtn = e.target.closest('.photo-btn');
     if (photoBtn) {
       var photoIndex = Number(photoBtn.dataset.i);
@@ -3632,8 +4032,10 @@
     var previewBtn = e.target.closest('.ex-anim');
     if (previewBtn) {
       var previewDialog = document.getElementById('avatar-preview');
+      previewIndex = Number(previewBtn.dataset.i);
       document.getElementById('avatar-preview-title').textContent = previewBtn.dataset.exercise;
-      document.getElementById('avatar-preview-graphic').innerHTML = renderExerciseGif(previewBtn.dataset.exercise);
+      document.getElementById('avatar-preview-graphic').innerHTML = renderExerciseGif(previewBtn.dataset.exercise, previewIndex);
+      paintPreviewRedo();
       if (typeof previewDialog.showModal === 'function' && !previewDialog.open) previewDialog.showModal();
       else previewDialog.setAttribute('open', '');
       return;
@@ -3721,6 +4123,10 @@
     if (e.target.closest('.set') || e.target.closest('.edit')) e.preventDefault();
   });
 
+  document.getElementById('avatar-preview-redo').addEventListener('click', function () {
+    if (previewIndex < 0) return;
+    redoExerciseGif(previewIndex);
+  });
   document.getElementById('avatar-preview-close').addEventListener('click', function () {
     var dlg = document.getElementById('avatar-preview');
     if (typeof dlg.close === 'function' && dlg.open) dlg.close();
@@ -3764,6 +4170,8 @@
   restore();
   syncAvatarButtons();
   renderAll();
+  renderGifRedoQueue();
+  hydrateRedoneGifs();
   tickClock();
   clockTick = setInterval(tickClock, 250);
   if (restRunning && !restTick) restTick = setInterval(tickRest, 200);

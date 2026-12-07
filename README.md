@@ -89,6 +89,7 @@ The bot then receives `message.web_app_data.data`: a JSON string of at most 4096
   "duration_s": 1234,
   "comment": "Facile, sauf les dips. Série 3 sautée, épaule fatiguée.",
   "photos": ["Tirage horizontal poulie basse"],
+  "gif_redo": ["Développé couché barre"],
   "exercises": [{
     "name": "Développé couché barre",
     "target": "4 × 10 · 60 kg",
@@ -101,7 +102,9 @@ The bot then receives `message.web_app_data.data`: a JSON string of at most 4096
 
 `photos` is the display names of exercises whose load photo uploaded successfully, in programme order. It is always present and may be `[]`. Image bytes are not included.
 
-Holds use `seconds` instead of `reps`. `weight` is omitted when the set has none. If that object would exceed 4096 bytes, keys are shortened (`t`, `n`, `s`, `d`, `e`, and per set `ok`, `r` or `sec`, `w`), then targets (`g`) are dropped, then sets are removed from the end until it fits. `comment` and `photos` keep their names. A comment that would push the payload past 4096 bytes is cut from the end until it fits; sets are dropped only after that comment is empty. Photo names are dropped only after that still does not fit.
+`gif_redo` is the display names of exercises whose 🔄 **Refaire le GIF** button was tapped, in tap order, without duplicates. It is always present and may be `[]`. The button reloads that exercise’s GIF from scratch (the name-to-file match runs again, then the file is fetched with a cache-busting URL). The same names stay in a list on the session screen, saved in `localStorage`, until the summary is copied or `sendData` succeeds. The reloaded GIF itself is kept in IndexedDB for that asset version so a reload of the page still shows it.
+
+Holds use `seconds` instead of `reps`. `weight` is omitted when the set has none. If that object would exceed 4096 bytes, keys are shortened (`t`, `n`, `s`, `d`, `e`, and per set `ok`, `r` or `sec`, `w`), then targets (`g`) are dropped, then sets are removed from the end until it fits. `comment`, `photos` and `gif_redo` keep their names. A comment that would push the payload past 4096 bytes is cut from the end until it fits; sets are dropped only after that comment is empty. `gif_redo` names are dropped from the end only after that still does not fit, and photo names only after the redo list is empty.
 
 ## Load photos
 

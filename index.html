@@ -440,6 +440,16 @@
 
     .photo-btn.is-busy { opacity: 0.55; }
 
+    .photo-error {
+      margin: 6px 0 0;
+      color: var(--destructive);
+      font-size: 0.82rem;
+      font-weight: 650;
+      overflow-wrap: anywhere;
+    }
+
+    .photo-error[hidden] { display: none; }
+
     .ex-meta .target { margin: 0; }
 
     .target, .rest-hint { margin: 4px 0 0; }
@@ -2751,13 +2761,9 @@
   }
 
   function photoErrorText(out) {
-    var code = out && out.data && typeof out.data.error === 'string' ? out.data.error : '';
-    if (code === 'expired init_data') return 'Session Telegram expirée';
-    if (code === 'invalid init_data') return 'Session Telegram refusée';
-    if (code === 'forbidden') return 'Envoi refusé';
-    if (code === 'photo too large') return 'Photo trop lourde';
-    if (code === 'telegram send failed') return 'Telegram n’a pas reçu la photo';
-    if (code === 'missing photo' || code === 'bad multipart') return 'Photo illisible';
+    var code = out && out.data && typeof out.data.error === 'string' ? out.data.error.trim() : '';
+    if (code) return code;
+    if (out && typeof out.status === 'number') return 'HTTP ' + out.status;
     return 'Envoi impossible';
   }
 
@@ -2811,6 +2817,12 @@
     btn.setAttribute('aria-busy', status === 'busy' ? 'true' : 'false');
     var input = btn.querySelector('input');
     if (input) input.setAttribute('aria-label', label);
+    var note = btn.closest('.exercise') && btn.closest('.exercise').querySelector('.photo-error');
+    if (note) {
+      var show = status === 'err' && !!(st && st.error);
+      note.hidden = !show;
+      note.textContent = show ? st.error : '';
+    }
   }
 
   function uploadPhoto(i, gen) {
@@ -2827,9 +2839,9 @@
     body.append('init_data', initDataString());
     return fetch(PHOTO_URL, { method: 'POST', body: body }).then(function (res) {
       return res.json().then(function (data) {
-        return { okHttp: res.ok, data: data };
+        return { okHttp: res.ok, status: res.status, data: data };
       }, function () {
-        return { okHttp: res.ok, data: null };
+        return { okHttp: res.ok, status: res.status, data: null };
       });
     }).then(function (out) {
       if (!photoState[i] || photoState[i].gen !== gen) return;
@@ -2984,6 +2996,11 @@
       target.className = 'target';
       target.textContent = formatTarget(ex);
       meta.append(count, dot, target);
+      var stPhoto = photoState[i];
+      var photoNote = document.createElement('p');
+      photoNote.className = 'photo-error';
+      photoNote.hidden = !(stPhoto && stPhoto.status === 'err' && stPhoto.error);
+      photoNote.textContent = photoNote.hidden ? '' : stPhoto.error;
 
       var plan = renderPlan(ex, i);
 
@@ -2995,7 +3012,7 @@
       sets.className = 'sets';
       for (var s = 0; s < ex.sets; s++) sets.append(renderSet(ex, i, s));
 
-      card.append(head, meta, plan, rest, sets);
+      card.append(head, meta, photoNote, plan, rest, sets);
       var launch = renderHoldLaunch(ex, i);
       if (launch) card.append(launch);
       if (editAt && editAt.i === i) card.append(renderEditor(ex, editAt.s));

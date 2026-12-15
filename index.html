@@ -3,6 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <script>
+  (function () {
+    // Keep in sync with app-version.json. Telegram caches the Mini App by full URL.
+    var APP_BUILD = '20261215b';
+    function go(build) {
+      try {
+        var url = new URL(location.href);
+        if (url.searchParams.get('v') === build) return false;
+        url.searchParams.set('v', build);
+        location.replace(url.toString());
+        return true;
+      } catch (e) { return false; }
+    }
+    if (go(APP_BUILD)) return;
+    fetch('./app-version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (res) {
+      if (!res.ok) return null;
+      return res.json();
+    }).then(function (data) {
+      if (data && data.v && data.v !== APP_BUILD) go(data.v);
+    }).catch(function () {});
+  })();
+  </script>
   <meta name="theme-color" content="#0e1621">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%232ea6ff'/%3E%3C/svg%3E">
   <meta name="description" content="Séance de musculation dans Telegram">
@@ -163,13 +187,13 @@
     .ex-head {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
       gap: 10px;
     }
 
     .ex-name {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 8px;
       min-width: 0;
       flex: 1;
@@ -302,11 +326,26 @@
       overflow-wrap: anywhere;
     }
 
+    .ex-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 8px;
+      margin: 8px 0 0;
+    }
+
     .ex-count {
       flex: none;
       color: var(--hint);
       font-variant-numeric: tabular-nums;
       font-size: 0.92rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .ex-dot {
+      flex: none;
+      color: var(--hint);
     }
 
     .ex-side {
@@ -327,7 +366,7 @@
       border-radius: 12px;
       border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
       background: var(--secondary);
-      overflow: hidden;
+      overflow: visible;
       cursor: pointer;
       touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
@@ -343,10 +382,35 @@
     .photo-glyph {
       position: relative;
       z-index: 0;
+      width: 28px;
+      height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       font-size: 1.15rem;
       line-height: 1;
       pointer-events: none;
     }
+
+    .photo-badge {
+      position: absolute;
+      right: -3px;
+      bottom: -3px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 3px;
+      border-radius: 999px;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 16px;
+      text-align: center;
+      box-shadow: 0 0 0 2px var(--section);
+    }
+
+    .photo-badge[hidden] { display: none; }
+    .photo-badge.is-saved { background: #1f9d55; }
+    .photo-badge.is-warn { background: var(--destructive); }
 
     .photo-btn input {
       position: absolute;
@@ -375,6 +439,8 @@
     .photo-btn.is-err.can-retry input { pointer-events: none; }
 
     .photo-btn.is-busy { opacity: 0.55; }
+
+    .ex-meta .target { margin: 0; }
 
     .target, .rest-hint { margin: 4px 0 0; }
 
@@ -2496,8 +2562,87 @@
   var photoState = [];
 
   function ensurePhoto(i) {
-    if (!photoState[i]) photoState[i] = { status: 'idle', blob: null, gen: 0 };
+    if (!photoState[i]) photoState[i] = { status: 'idle', blob: null, gen: 0, error: '', jpeg: false };
     return photoState[i];
+  }
+
+  function photoKey(i) {
+    var ex = programme.exercises[i];
+    return hash32(CANON) + ':' + i + ':' + (ex ? ex.name : '');
+  }
+
+  function openPhotoDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('idb')); return; }
+      var req = indexedDB.open('gymbuddy-photos', 1);
+      req.onupgradeneeded = function () {
+        if (!req.result.objectStoreNames.contains('shots')) req.result.createObjectStore('shots');
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  function persistPhoto(i) {
+    var st = photoState[i];
+    if (!st || st.status === 'idle') return Promise.resolve();
+    var rec = {
+      status: st.status,
+      error: st.error || '',
+      jpeg: !!st.jpeg,
+      blob: st.blob || null
+    };
+    return openPhotoDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('shots', 'readwrite');
+        tx.objectStore('shots').put(rec, photoKey(i));
+        tx.oncomplete = function () { db.close(); resolve(); };
+        tx.onerror = function () { db.close(); reject(tx.error); };
+      });
+    }).catch(function () {});
+  }
+
+  function clearProgrammePhotos() {
+    var keys = programme.exercises.map(function (ex, i) { return photoKey(i); });
+    photoState.forEach(function (st) {
+      if (!st) return;
+      st.status = 'idle';
+      st.blob = null;
+      st.error = '';
+      st.jpeg = false;
+    });
+    return openPhotoDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction('shots', 'readwrite');
+        var store = tx.objectStore('shots');
+        keys.forEach(function (key) { store.delete(key); });
+        tx.oncomplete = function () { db.close(); resolve(); };
+        tx.onerror = function () { db.close(); resolve(); };
+      });
+    }).catch(function () {});
+  }
+
+  function hydratePhotos() {
+    openPhotoDb().then(function (db) {
+      var tx = db.transaction('shots', 'readonly');
+      var store = tx.objectStore('shots');
+      programme.exercises.forEach(function (ex, i) {
+        var req = store.get(photoKey(i));
+        req.onsuccess = function () {
+          var rec = req.result;
+          if (!rec || (rec.status !== 'ok' && rec.status !== 'err' && rec.status !== 'busy')) return;
+          var st = ensurePhoto(i);
+          if (st.status === 'busy') return;
+          st.status = rec.status === 'busy' ? 'err' : rec.status;
+          st.error = rec.error || (st.status === 'err' ? 'Envoi impossible' : '');
+          st.blob = rec.blob || null;
+          st.jpeg = !!rec.jpeg;
+          paintPhoto(i);
+        };
+      });
+      tx.oncomplete = function () { db.close(); };
+      tx.onerror = function () { db.close(); };
+    }).catch(function () {});
   }
 
   function sessionLabel() {
@@ -2598,11 +2743,55 @@
     return downscaleViaImage(file);
   }
 
-  function photoLabel(status, name) {
+  function photoLabel(status, name, error) {
     if (status === 'ok') return 'Photo envoyée, reprendre : ' + name;
-    if (status === 'err') return 'Échec de l’envoi, réessayer : ' + name;
+    if (status === 'err') return (error || 'Échec de l’envoi') + ', réessayer : ' + name;
     if (status === 'busy') return 'Envoi de la photo : ' + name;
     return 'Photographier les charges : ' + name;
+  }
+
+  function photoErrorText(out) {
+    var code = out && out.data && typeof out.data.error === 'string' ? out.data.error : '';
+    if (code === 'expired init_data') return 'Session Telegram expirée';
+    if (code === 'invalid init_data') return 'Session Telegram refusée';
+    if (code === 'forbidden') return 'Envoi refusé';
+    if (code === 'photo too large') return 'Photo trop lourde';
+    if (code === 'telegram send failed') return 'Telegram n’a pas reçu la photo';
+    if (code === 'missing photo' || code === 'bad multipart') return 'Photo illisible';
+    return 'Envoi impossible';
+  }
+
+  function photoGlyphNode() {
+    var glyph = document.createElement('span');
+    glyph.className = 'photo-glyph';
+    glyph.setAttribute('aria-hidden', 'true');
+    var cam = document.createElement('span');
+    cam.className = 'photo-cam';
+    cam.textContent = '📸';
+    var badge = document.createElement('span');
+    badge.className = 'photo-badge';
+    badge.hidden = true;
+    glyph.append(cam, badge);
+    return glyph;
+  }
+
+  function paintPhotoGlyph(glyph, status) {
+    if (!glyph) return;
+    var badge = glyph.querySelector('.photo-badge');
+    if (!badge) return;
+    if (status === 'ok') {
+      badge.hidden = false;
+      badge.textContent = '✓';
+      badge.className = 'photo-badge is-saved';
+    } else if (status === 'err') {
+      badge.hidden = false;
+      badge.textContent = '!';
+      badge.className = 'photo-badge is-warn';
+    } else {
+      badge.hidden = true;
+      badge.textContent = '';
+      badge.className = 'photo-badge';
+    }
   }
 
   function paintPhoto(i) {
@@ -2615,10 +2804,9 @@
     btn.classList.toggle('is-busy', status === 'busy');
     btn.classList.toggle('can-retry', status === 'err' && !!(st && st.blob));
     btn.dataset.status = status;
-    var glyph = btn.querySelector('.photo-glyph');
-    if (glyph) glyph.textContent = status === 'ok' ? '✅' : (status === 'err' ? '⚠️' : '📸');
+    paintPhotoGlyph(btn.querySelector('.photo-glyph'), status);
     var ex = programme.exercises[i];
-    var label = photoLabel(status, ex ? ex.name : '');
+    var label = photoLabel(status, ex ? ex.name : '', st && st.error);
     btn.setAttribute('aria-label', label);
     btn.setAttribute('aria-busy', status === 'busy' ? 'true' : 'false');
     var input = btn.querySelector('input');
@@ -2630,6 +2818,7 @@
     var ex = programme.exercises[i];
     if (!st || !st.blob || !ex || st.gen !== gen) return Promise.resolve();
     st.status = 'busy';
+    st.error = '';
     paintPhoto(i);
     var body = new FormData();
     body.append('photo', st.blob, 'photo.jpg');
@@ -2644,39 +2833,57 @@
       });
     }).then(function (out) {
       if (!photoState[i] || photoState[i].gen !== gen) return;
-      photoState[i].status = (out.okHttp && out.data && out.data.ok === true) ? 'ok' : 'err';
+      var ok = out.okHttp && out.data && out.data.ok === true;
+      photoState[i].status = ok ? 'ok' : 'err';
+      photoState[i].error = ok ? '' : photoErrorText(out);
       paintPhoto(i);
+      return persistPhoto(i);
     }).catch(function () {
       if (!photoState[i] || photoState[i].gen !== gen) return;
       photoState[i].status = 'err';
+      photoState[i].error = 'Pas de réseau';
       paintPhoto(i);
+      return persistPhoto(i);
+    });
+  }
+
+  function sendStoredPhoto(i, gen) {
+    var st = photoState[i];
+    if (!st || st.gen !== gen || !st.blob) return Promise.resolve();
+    if (st.jpeg) return uploadPhoto(i, gen);
+    return downscaleToJpeg(st.blob).then(function (blob) {
+      if (!photoState[i] || photoState[i].gen !== gen) return;
+      photoState[i].blob = blob;
+      photoState[i].jpeg = true;
+      return persistPhoto(i).then(function () { return uploadPhoto(i, gen); });
+    }).catch(function () {
+      if (!photoState[i] || photoState[i].gen !== gen) return;
+      photoState[i].status = 'err';
+      photoState[i].error = 'Photo illisible';
+      paintPhoto(i);
+      return persistPhoto(i);
     });
   }
 
   function onPhotoChosen(i, file) {
     if (!file) return;
     var st = ensurePhoto(i);
-    var previousStatus = st.status;
     st.gen += 1;
     var gen = st.gen;
+    st.blob = file;
+    st.jpeg = false;
     st.status = 'busy';
+    st.error = '';
     paintPhoto(i);
-    downscaleToJpeg(file).then(function (blob) {
-      if (!photoState[i] || photoState[i].gen !== gen) return;
-      photoState[i].blob = blob;
-      return uploadPhoto(i, gen);
-    }).catch(function () {
-      if (!photoState[i] || photoState[i].gen !== gen) return;
-      photoState[i].status = (photoState[i].blob && previousStatus === 'ok') ? 'ok' : 'err';
-      paintPhoto(i);
-    });
+    persistPhoto(i).then(function () { return sendStoredPhoto(i, gen); });
   }
 
   function retryPhoto(i) {
     var st = photoState[i];
     if (!st || st.status !== 'err' || !st.blob) return;
     st.gen += 1;
-    return uploadPhoto(i, st.gen);
+    st.error = '';
+    return sendStoredPhoto(i, st.gen);
   }
 
   function renderPhotoButton(ex, i) {
@@ -2690,17 +2897,15 @@
     if (status === 'err' && st && st.blob) btn.classList.add('can-retry');
     btn.dataset.i = String(i);
     btn.dataset.status = status;
-    btn.setAttribute('aria-label', photoLabel(status, ex.name));
+    btn.setAttribute('aria-label', photoLabel(status, ex.name, st && st.error));
     btn.setAttribute('aria-busy', status === 'busy' ? 'true' : 'false');
-    var glyph = document.createElement('span');
-    glyph.className = 'photo-glyph';
-    glyph.setAttribute('aria-hidden', 'true');
-    glyph.textContent = status === 'ok' ? '✅' : (status === 'err' ? '⚠️' : '📸');
+    var glyph = photoGlyphNode();
+    paintPhotoGlyph(glyph, status);
     var input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
     input.setAttribute('capture', 'environment');
-    input.setAttribute('aria-label', photoLabel(status, ex.name));
+    input.setAttribute('aria-label', photoLabel(status, ex.name, st && st.error));
     btn.append(glyph, input);
     return btn;
   }
@@ -2759,17 +2964,26 @@
       var h2 = document.createElement('h2');
       h2.textContent = ex.name;
       nameWrap.append(slot, h2);
-      var count = document.createElement('span');
-      count.className = 'ex-count';
-      count.textContent = doneCount + ' / ' + ex.sets;
       var side = document.createElement('div');
       side.className = 'ex-side';
-      side.append(renderPhotoButton(ex, i), count);
+      side.append(renderPhotoButton(ex, i));
       head.append(nameWrap, side);
 
-      var target = document.createElement('p');
+      var meta = document.createElement('div');
+      meta.className = 'ex-meta';
+      var count = document.createElement('span');
+      count.className = 'ex-count';
+      count.textContent = doneCount + '/' + ex.sets + ' ' + seriesWord(ex.sets);
+      var faite = doneCount === 1 ? 'faite' : 'faites';
+      count.setAttribute('aria-label', doneCount + ' ' + seriesWord(doneCount) + ' ' + faite + ' sur ' + ex.sets);
+      var dot = document.createElement('span');
+      dot.className = 'ex-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      dot.textContent = '·';
+      var target = document.createElement('span');
       target.className = 'target';
       target.textContent = formatTarget(ex);
+      meta.append(count, dot, target);
 
       var plan = renderPlan(ex, i);
 
@@ -2781,7 +2995,7 @@
       sets.className = 'sets';
       for (var s = 0; s < ex.sets; s++) sets.append(renderSet(ex, i, s));
 
-      card.append(head, target, plan, rest, sets);
+      card.append(head, meta, plan, rest, sets);
       var launch = renderHoldLaunch(ex, i);
       if (launch) card.append(launch);
       if (editAt && editAt.i === i) card.append(renderEditor(ex, editAt.s));
@@ -3639,6 +3853,7 @@
     }
     summarySent = true;
     clearGifRedoQueue();
+    clearProgrammePhotos();
     closeApp();
     return true;
   }
@@ -3691,6 +3906,7 @@
         await navigator.clipboard.writeText(lastJson);
         btn.textContent = 'Copié';
         clearGifRedoQueue();
+        clearProgrammePhotos();
         return;
       }
     } catch (e) {}
@@ -3705,7 +3921,10 @@
       var ok = document.execCommand('copy');
       ta.remove();
       btn.textContent = ok ? 'Copié' : 'Copie impossible';
-      if (ok) clearGifRedoQueue();
+      if (ok) {
+        clearGifRedoQueue();
+        clearProgrammePhotos();
+      }
     } catch (e) {
       btn.textContent = 'Copie impossible';
     }
@@ -4168,6 +4387,7 @@
   renderAll();
   renderGifRedoQueue();
   hydrateRedoneGifs();
+  hydratePhotos();
   tickClock();
   clockTick = setInterval(tickClock, 250);
   if (restRunning && !restTick) restTick = setInterval(tickRest, 200);

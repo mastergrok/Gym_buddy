@@ -176,11 +176,12 @@
     }
 
     .gif-slot {
-      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
       flex: none;
       width: 90px;
-      height: 68px;
-      overflow: visible;
     }
 
     .ex-anim {
@@ -196,25 +197,20 @@
     }
 
     .gif-redo {
-      position: absolute;
-      z-index: 2;
-      left: 50%;
-      bottom: 0;
-      width: 44px;
-      height: 44px;
+      flex: none;
+      width: 40px;
+      height: 32px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       padding: 0;
       border-radius: 999px;
       border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
-      background: var(--section);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+      background: var(--secondary);
       touch-action: manipulation;
-      transform: translateX(-50%);
     }
 
-    .gif-redo:active { transform: translateX(-50%) scale(0.96); }
+    .gif-redo:active { transform: scale(0.96); }
 
     .gif-redo-glyph {
       font-size: 1.05rem;

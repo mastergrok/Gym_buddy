@@ -8,12 +8,18 @@
   <script>
   (function () {
     // Keep in sync with app-version.json. Telegram caches the Mini App by full URL.
-    var APP_BUILD = '20261215b';
+    var APP_BUILD = '20261215c';
+    try {
+      var incomingPt = new URL(location.href).searchParams.get('pt');
+      if (incomingPt) localStorage.setItem('gym_pt', incomingPt);
+    } catch (e) {}
     function go(build) {
       try {
         var url = new URL(location.href);
         if (url.searchParams.get('v') === build) return false;
+        var pt = url.searchParams.get('pt');
         url.searchParams.set('v', build);
+        if (pt) url.searchParams.set('pt', pt);
         location.replace(url.toString());
         return true;
       } catch (e) { return false; }
@@ -2666,6 +2672,17 @@
     return '';
   }
 
+  function photoToken() {
+    var incoming = '';
+    try { incoming = new URLSearchParams(location.search).get('pt') || ''; } catch (e) {}
+    if (incoming) {
+      try { localStorage.setItem('gym_pt', incoming); } catch (e2) {}
+      return incoming;
+    }
+    try { return localStorage.getItem('gym_pt') || ''; } catch (e3) {}
+    return '';
+  }
+
   function photographedNames() {
     var names = [];
     for (var i = 0; i < programme.exercises.length; i++) {
@@ -2837,6 +2854,7 @@
     body.append('exercise', ex.name);
     body.append('session', sessionLabel());
     body.append('init_data', initDataString());
+    body.append('pt', photoToken());
     return fetch(PHOTO_URL, { method: 'POST', body: body }).then(function (res) {
       return res.json().then(function (data) {
         return { okHttp: res.ok, status: res.status, data: data };
@@ -4399,6 +4417,7 @@
     else if (motionQuery.addListener) motionQuery.addListener(onMotion);
   } catch (e) {}
 
+  photoToken();
   restore();
   syncAvatarButtons();
   renderAll();
